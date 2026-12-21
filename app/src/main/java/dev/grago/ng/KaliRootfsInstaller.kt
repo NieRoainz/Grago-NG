@@ -182,9 +182,9 @@ object KaliRootfsInstaller {
                 set -e
                 [ -x $stageQ/bin/sh ] || { echo 'Extracted archive is missing /bin/sh'; exit 20; }
                 [ -f $stageQ/.grago-ng-owned ] || { echo 'Staging ownership marker is missing'; exit 21; }
-                rm -f $stageQ/.grago-ng-owned
                 [ ! -e $destQ ] || { echo 'Destination appeared during installation; it was not overwritten.'; exit 22; }
                 mv $stageQ $destQ
+                rm -f $destQ/.grago-ng-owned
                 echo 'Kali rootfs installed successfully.'
             """.trimIndent()
             val finish = runRoot(finishScript)
