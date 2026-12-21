@@ -197,6 +197,8 @@ private fun GragoDashboard() {
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Text("$installProgress%", color = Accent, fontSize = 11.sp)
+                            } else if (busy) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
                         }
                         Text(
