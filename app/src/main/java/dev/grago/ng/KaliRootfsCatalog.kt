@@ -27,8 +27,7 @@ object KaliRootfsCatalog {
     }
 
     fun sha256(variant: KaliVariant): String? {
-        if (architecture() != "arm64") return null
-        return when (variant) {
+        return when (architecture()) {\n            "arm64" -> when (variant) {
             KaliVariant.FULL -> "cc677eac68d6699873b1d617dda2957506665e71f9910923584248c80e1ec007"
             KaliVariant.MINIMAL -> "96aeced81a857a987715a14417af05c2934e3e19052d6151c398a1c215448b60"
             KaliVariant.NANO -> "4fe2db857e2b3a7924e7e53059813c475fa461e0747de313f87272a049a08484"
