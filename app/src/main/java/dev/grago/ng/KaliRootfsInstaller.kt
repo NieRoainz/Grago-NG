@@ -31,7 +31,12 @@ object KaliRootfsInstaller {
         val fileName = "kali-nethunter-rootfs-${variant.name.lowercase(Locale.ROOT)}-$arch.tar.xz"
         val url = BASE + fileName
         val dest = destination.trimEnd('/').ifEmpty { "/" }
+        if (dest == "/" || dest == "/data" || dest == "/data/local") {
+            return RootResult(false, "Choose a dedicated rootfs directory, not a system parent directory.")
+        }
         val staging = "$dest.grago-installing"
+        val destQ = shellQuote(dest)
+        val stageQ = shellQuote(staging)
         val downloadDir = File(context.getExternalFilesDir("rootfs-downloads") ?: context.cacheDir, "grago-ng")
         if (!downloadDir.exists() && !downloadDir.mkdirs()) {
             return RootResult(false, "Cannot create the temporary download directory.")
@@ -40,15 +45,19 @@ object KaliRootfsInstaller {
         val partial = File(downloadDir, "$fileName.part")
         try {
             if (Thread.currentThread().isInterrupted) return RootResult(false, "Installation cancelled.")
-            val check = runRoot(
-                "set -e; command -v tar >/dev/null 2>&1 || { echo 'tar is unavailable on this Android build'; exit 10; }; " +
-                    "parent=$(dirname '$dest'); mkdir -p "$parent"; " +
-                    "[ ! -e '$dest' ] || { echo 'Destination already exists. Choose another path; existing data was not changed.'; exit 11; }; " +
-                    "[ ! -e '$staging' ] || { echo 'A previous incomplete staging directory exists. Inspect it before retrying.'; exit 12; }; " +
-                    "mkdir -p '$staging'; " +
-                    "avail=$(df -Pk "$parent" | awk 'NR==2 {print $4}'); " +
-                    "[ -n "$avail" ] || exit 13; echo "Destination filesystem available: ${'$'}avail KiB""
-            )
+            val preflight = """
+                set -e
+                command -v tar >/dev/null 2>&1 || { echo 'tar is unavailable on this Android build'; exit 10; }
+                parent=$(dirname $destQ)
+                mkdir -p "${'$'}parent"
+                [ ! -e $destQ ] || { echo 'Destination already exists. Choose another path; existing data was not changed.'; exit 11; }
+                [ ! -e $stageQ ] || { echo 'An incomplete staging directory already exists. Inspect it before retrying.'; exit 12; }
+                mkdir -p $stageQ
+                avail=$(df -Pk "${'$'}parent" | awk 'NR==2 {print ${'$'}4}')
+                [ -n "${'$'}avail" ] || exit 13
+                echo "Destination filesystem available: ${'$'}avail KiB"
+            """.trimIndent()
+            val check = runRoot(preflight)
             if (!check.success) return check
 
             val fs = StatFs(downloadDir.absolutePath)
@@ -103,9 +112,9 @@ object KaliRootfsInstaller {
                 archive.delete()
                 throw SecurityException("SHA-256 verification failed. The archive was deleted.")
             }
-            onProgress(InstallProgress("Checksum verified. Extracting rootfs…", 0))
+            onProgress(InstallProgress("Checksum verified. Extracting rootfs…", -1))
 
-            val process = ProcessBuilder("su", "-c", "exec tar -xpf - -C '$staging'")
+            val process = ProcessBuilder("su", "-c", "exec tar -xpf - -C $stageQ")
                 .redirectErrorStream(true)
                 .start()
             val outputText = StringBuilder()
@@ -126,7 +135,6 @@ object KaliRootfsInstaller {
                             if (count < 0) break
                             out.write(buffer, 0, count)
                             copied += count
-                            // XZ does not expose a reliable total uncompressed size.
                             if (copied % (64L * 1024 * 1024) < buffer.size) {
                                 onProgress(InstallProgress("Extracting rootfs… ${copied / (1024 * 1024)} MiB written", -1))
                             }
@@ -147,10 +155,13 @@ object KaliRootfsInstaller {
                 throw t
             }
 
-            val finish = runRoot(
-                "set -e; [ -x '$staging/bin/sh' ] || [ -x '$staging/usr/bin/env' ] || { echo 'Extracted archive is missing Linux rootfs markers'; exit 20; }; " +
-                    "mv '$staging' '$dest'; echo 'Kali rootfs installed successfully.'"
-            )
+            val finishScript = """
+                set -e
+                [ -x $stageQ/bin/sh ] || [ -x $stageQ/usr/bin/env ] || { echo 'Extracted archive is missing Linux rootfs markers'; exit 20; }
+                mv $stageQ $destQ
+                echo 'Kali rootfs installed successfully.'
+            """.trimIndent()
+            val finish = runRoot(finishScript)
             if (!finish.success) throw IllegalStateException(finish.output)
             archive.delete()
             onProgress(InstallProgress("Installation complete", 100))
@@ -181,7 +192,7 @@ object KaliRootfsInstaller {
     }
 
     private fun cleanupStage(path: String) {
-        runRoot("if [ -d '$path' ]; then rm -rf '$path'; fi")
+        runRoot("if [ -d ${shellQuote(path)} ]; then rm -rf ${shellQuote(path)}; fi")
     }
 
     private fun runRoot(command: String): RootResult {
@@ -199,4 +210,7 @@ object KaliRootfsInstaller {
             RootResult(false, e.message ?: "Unable to execute root command.")
         }
     }
+
+    private fun shellQuote(value: String): String =
+        "'" + value.replace("'", "'\\''") + "'"
 }
