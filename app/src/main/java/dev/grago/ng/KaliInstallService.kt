@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 
 class KaliInstallService : Service() {
@@ -45,7 +46,13 @@ class KaliInstallService : Service() {
         running = true
         startForeground(NOTIFICATION_ID, notification("Preparing Kali ${variant.label}…", 0, false))
         Thread {
-            val result = KaliRootfsInstaller.install(this, variant, destination) { progress ->
+            val power = getSystemService(POWER_SERVICE) as PowerManager
+            val wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GragoNG:KaliInstall").apply {
+                setReferenceCounted(false)
+                acquire(4L * 60L * 60L * 1000L)
+            }
+            val result = try {
+                KaliRootfsInstaller.install(this, variant, destination) { progress ->
                 getSystemService(NotificationManager::class.java).notify(
                     NOTIFICATION_ID,
                     notification(progress.stage, progress.percent.coerceAtLeast(0), progress.percent >= 0)
@@ -54,17 +61,20 @@ class KaliInstallService : Service() {
                     putExtra(EXTRA_STAGE, progress.stage)
                     putExtra(EXTRA_PERCENT, progress.percent)
                 })
+                }
+            } finally {
+                if (wakeLock.isHeld) wakeLock.release()
             }
             sendBroadcast(Intent(ACTION_DONE).setPackage(packageName).apply {
                 putExtra(EXTRA_SUCCESS, result.success)
                 putExtra(EXTRA_MESSAGE, result.output)
                 putExtra(EXTRA_DESTINATION, destination)
             })
+            running = false
             getSystemService(NotificationManager::class.java).notify(
                 NOTIFICATION_ID,
                 notification(if (result.success) "Kali installation complete" else "Kali installation failed", 100, true)
             )
-            running = false
             stopForeground(STOP_FOREGROUND_DETACH)
             stopSelf(startId)
         }.apply { isDaemon = true; start() }
