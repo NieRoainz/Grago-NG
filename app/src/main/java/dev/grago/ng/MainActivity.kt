@@ -153,8 +153,41 @@ private fun GragoDashboard() {
                         Checkbox(checked = mountAllStorage, onCheckedChange = { mountAllStorage = it })
                         Column {
                             Text("Mount all accessible storage", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text("Optional. Actual bind mounts are not implemented yet and will require an explicit mount preview.", color = Muted, fontSize = 11.sp)
+                            Text("Optional: internal shared storage and detected removable volumes.", color = Muted, fontSize = 11.sp)
                         }
+                    }
+                    if (mountAllStorage) {
+                        Text("Storage is exposed inside the selected rootfs at /sdcard and /storage. Only locations accessible to root are mounted.", color = Muted, fontSize = 11.sp)
+                        Button(
+                            enabled = rootStatus == "Available" && rootfsPath.startsWith("/") && !busy,
+                            onClick = {
+                                busy = true
+                                setupMessage = "Mounting accessible Android storage…"
+                                Thread {
+                                    val result = StorageMountManager.mountAccessibleStorage(rootfsPath.trim())
+                                    activity.runOnUiThread {
+                                        setupMessage = result.output
+                                        busy = false
+                                    }
+                                }.start()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Mount accessible storage") }
+                        OutlinedButton(
+                            enabled = rootStatus == "Available" && !busy,
+                            onClick = {
+                                busy = true
+                                setupMessage = "Cleaning up Grago-NG storage mounts…"
+                                Thread {
+                                    val result = StorageMountManager.unmountSessionStorage()
+                                    activity.runOnUiThread {
+                                        setupMessage = result.output
+                                        busy = false
+                                    }
+                                }.start()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Unmount Grago-NG storage") }
                     }
                     Text(setupMessage, color = Accent, fontSize = 12.sp)
                 }
