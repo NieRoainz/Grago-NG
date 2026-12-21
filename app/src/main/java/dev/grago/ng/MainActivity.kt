@@ -260,6 +260,9 @@ private fun GragoDashboard() {
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Mount accessible storage") }
+
+                    }
+                    if (selectedRootfs.isNotBlank()) {
                         OutlinedButton(
                             enabled = rootStatus == "Available" && !busy,
                             onClick = {
@@ -311,9 +314,15 @@ private fun GragoDashboard() {
                                                 }
                                             },
                                             onExit = { code ->
+                                                val cleanup = if (mountAllStorage) {
+                                                    StorageMountManager.unmountSessionStorage(path)
+                                                } else {
+                                                    RootResult(true, "No optional storage mounts to clean.")
+                                                }
                                                 activity.runOnUiThread {
                                                     sessionRunning = false
                                                     terminalOutput = (terminalOutput + "\n[session exited: $code]").takeLast(12000)
+                                                    if (mountAllStorage) setupMessage = cleanup.output
                                                 }
                                             }
                                         )
