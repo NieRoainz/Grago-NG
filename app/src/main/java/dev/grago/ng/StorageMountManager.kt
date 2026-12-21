@@ -5,9 +5,8 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 
 /**
- * Implements the storage-bind portion of the Stryker OSS reference workflow.
- * All privileged scripts are base64-transported so user paths are never
- * interpolated into the su command line.
+ * Root-only storage bind mounts modeled on the Stryker OSS mount workflow.
+ * Shell scripts are base64-transported; user-supplied paths are shell-quoted.
  */
 object StorageMountManager {
     fun mountAccessibleStorage(rootfsPath: String): RootResult {
@@ -43,7 +42,7 @@ object StorageMountManager {
               fi
             }
 
-            # Android shared internal storage, following the reference script.
+            # Match the reference: internal shared storage at both locations.
             if [ -d /data/media/0 ]; then
               mount_one /data/media/0 "${'$'}ROOT/sdcard"
               mount_one /data/media/0 "${'$'}ROOT/storage/emulated/0"
@@ -54,77 +53,12 @@ object StorageMountManager {
               report="${'$'}report\nInternal shared storage was not found."
             fi
 
-            # Discover removable volumes dynamically; never hardcode a volume ID.
+            # Discover removable volumes dynamically instead of hardcoding UUIDs.
             if [ -d /mnt/media_rw ]; then
               for volume in /mnt/media_rw/*; do
                 [ -d "${'$'}volume" ] || continue
                 [ -r "${'$'}volume" ] || continue
-                volume_id="${'"
-                mount_one "${'$'}volume" "${'$'}ROOT/storage/${'$'}volume_id"
-              done
-            fi
-
-            if [ -z "${'$'}report" ]; then
-              echo "No accessible storage locations were found."
-              exit 4
-            fi
-            printf '%b\n' "${'$'}report"
-        """.trimIndent()
-        return runEncodedRootScript(script)
-    }
-
-    fun unmountSessionStorage(): RootResult {
-        val script = """
-            set -u
-            TRACK="/data/local/tmp/grago-ng-mounts"
-            [ -f "${'$'}TRACK" ] || { echo "No Grago-NG storage mounts are recorded."; exit 0; }
-            failed=0
-            while IFS= read -r target; do
-              [ -n "${'$'}target" ] || continue
-              if grep -Fq " ${'$'}target " /proc/mounts; then
-                if umount "${'$'}target"; then
-                  echo "Unmounted: ${'$'}target"
-                else
-                  echo "FAILED to unmount: ${'$'}target"
-                  failed=1
-                fi
-              fi
-            done < "${'$'}TRACK"
-            if [ "${'$'}failed" -eq 0 ]; then
-              rm -f "${'$'}TRACK"
-              echo "Grago-NG storage mounts cleaned up."
-            fi
-            exit "${'$'}failed"
-        """.trimIndent()
-        return runEncodedRootScript(script)
-    }
-
-    private fun runEncodedRootScript(script: String): RootResult {
-        return try {
-            val encoded = Base64.encodeToString(
-                script.toByteArray(StandardCharsets.UTF_8),
-                Base64.NO_WRAP
-            )
-            val process = ProcessBuilder("su", "-c", "echo $encoded | base64 -d | sh")
-                .redirectErrorStream(true)
-                .start()
-            val output = process.inputStream.bufferedReader().use { it.readText() }
-            val completed = process.waitFor(30, TimeUnit.SECONDS)
-            if (!completed) {
-                process.destroyForcibly()
-                RootResult(false, "Storage operation timed out.")
-            } else {
-                RootResult(process.exitValue() == 0, output.trim().ifBlank { "No command output." })
-            }
-        } catch (e: Exception) {
-            RootResult(false, e.message ?: "Unable to run privileged storage operation.")
-        }
-    }
-
-    private fun shellQuote(value: String): String =
-        "'" + value.replace("'", "'\\''") + "'"
-}
-}{volume##*/}"
+                volume_id="${'$'}{volume##*/}"
                 mount_one "${'$'}volume" "${'$'}ROOT/storage/${'$'}volume_id"
               done
             fi
