@@ -19,7 +19,7 @@ When root access is detected and usable, Kali Linux is the default guided instal
 - Never silently overwrite an existing rootfs.
 - If root is unavailable, explain what is missing and keep setup unavailable rather than pretending installation succeeded.
 
-The app includes a rootfs installer path: it downloads the official archive, verifies SHA-256, checks free space, extracts as root into a staging directory, validates Linux markers, and refuses to overwrite an existing destination. This flow still needs rooted-device testing.
+The app downloads the selected official Kali NetHunter archive in a foreground service, verifies the published SHA-256, checks download and extraction space, extracts as root into a marked staging directory, validates the rootfs, and refuses to overwrite an existing destination. The service uses a bounded partial wake lock while installing.
 
 ### 2. Use an existing Linux rootfs
 
@@ -43,7 +43,7 @@ Example paths:
 Provide a user-controlled **Mount all accessible storage** option.
 
 - Off by default; the user explicitly enables it.
-- Bind Android shared internal storage to the rootfs `/sdcard`, and bind the complete Android `/storage` tree to the rootfs `/storage`.
+- Bind the host `/sdcard` to the rootfs `/sdcard`, and bind the complete host `/storage` tree to the rootfs `/storage`, matching the tested Stryker mount layout.
 - External volume names are inherited dynamically from Android `/storage`; no UUID or volume label is hardcoded.
 - Use root-only bind mounts and a per-rootfs tracking file under `/data/local/tmp/`.
 - Offer explicit mount and unmount actions; mounting is never triggered merely by enabling the preference.
@@ -67,7 +67,7 @@ actor Root as "Root/SU"
 rectangle "Grago-NG" {
   usecase "Check root access" as UC1
   usecase "Install Kali rootfs" as UC2
-  usecase "Choose Full or Minimal" as UC3
+  usecase "Choose Full, Minimal, or Nano" as UC3
   usecase "Select existing rootfs path" as UC4
   usecase "Validate rootfs" as UC5
   usecase "Optionally mount storage" as UC6
@@ -218,25 +218,25 @@ Open in Android Studio with Android SDK 35 installed. Kotlin and Jetpack Compose
 
 - [x] Native Android app shell and dashboard.
 - [x] User-entered absolute rootfs path field.
-- [x] Kali Full / Minimal setup choice UI.
+- [x] Kali Full / Minimal / Nano setup choice UI.
 - [x] Optional all-accessible-storage mount toggle UI.
 - [x] UML use-case, class, activity, and sequence diagrams plus Grago-NG domain definitions.
 - [x] Live root availability check through `su -c id -u`.
 - [x] Kali download source, integrity verification, extraction, and installation flow (rooted-device validation pending).
-- [ ] Destination picker and free-space checks.
+- [ ] Installation destination field and free-space checks.
 - [x] Initial rootfs directory, traversal, and Linux marker validation.
 - [ ] Full rootfs compatibility, architecture, mount-option, and execution validation.
 - [x] Optional storage-mount preference toggle in the UI.
-- [x] Initial root-only storage bind-mount controller for internal shared storage and dynamically discovered removable volumes.
+- [x] Stryker-compatible root-only storage bind mounts for `/sdcard` and `/storage`, preserving device-specific external-volume names.
 - [x] Explicit storage mount and cleanup controls; cleanup is limited to Grago-NG-recorded mount targets.
 - [ ] Mount preview UI, per-volume selection, and broader device-specific storage discovery.
-- [x] Root mount/unmount lifecycle for `/dev`, `/proc`, `/sys`, and `/dev/pts` around a chroot session.
+- [x] Root mount/unmount lifecycle for `/dev`, `/dev/pts`, `/dev/shm`, `/proc`, and `/sys` around a chroot session.
 - [x] Start/stop Linux session and basic command console; PTY behavior depends on Android `script` availability.
 - [ ] Import supplied skull artwork as launcher icon.
 
 ## Status
 
-Early development. The app now performs a live root availability check and an initial privileged rootfs directory/marker check. Kali rootfs download/verification/extraction, storage bind mounts, and a chroot session controller are now present in source. The app now includes an initial root-only storage bind-mount controller based on the Stryker OSS reference, with explicit mount/unmount controls and dynamic removable-volume discovery. The app has not yet passed a complete Android build or rooted-device test. Foreground download persistence, PTY behavior on Android variants, and recovery after process/device interruption remain pending.
+Early development. The app now performs a live root availability check and an initial privileged rootfs directory/marker check. Kali rootfs download/verification/extraction, storage bind mounts, and a chroot session controller are now present in source. The app now includes an initial root-only storage bind-mount controller based on the Stryker OSS reference, with explicit mount/unmount controls and dynamic removable-volume discovery. The Android debug APK has passed the GitHub Actions build. Rooted-device behavior has not yet been tested on physical hardware. PTY behavior varies by Android build; when `script` is unavailable, the console falls back to pipe-based shell input. Physical-device testing, launcher artwork import, and crash-recovery verification remain pending.
 
 
 ## Kali rootfs catalog
@@ -246,4 +246,4 @@ The guided installer uses the official Kali NetHunter `current/rootfs` archive d
 - Official archive directory: https://kali.download/nethunter-images/current/rootfs/
 - Official checksum manifest: https://kali.download/nethunter-images/current/rootfs/SHA256SUMS
 - The UI displays the selected archive's approximate download size and asks for an explicit destination.
-- Download, checksum verification, free-space checks, root extraction, staging validation, and existing-destination protection are implemented in the current source. A foreground service is still needed to guarantee completion if Android kills the app during a large download.
+- Download, checksum verification, free-space checks, root extraction, staging validation, and existing-destination protection are implemented in the current source. The foreground service keeps the download active while the app is backgrounded; Android can still stop services under extreme system pressure.
