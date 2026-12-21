@@ -43,12 +43,13 @@ Example paths:
 Provide a user-controlled **Mount all accessible storage** option.
 
 - Off by default; the user explicitly enables it.
-- Bind only storage locations that Android and root actually permit.
-- Show exactly which host paths will be exposed inside the Linux environment.
-- Use safe, reversible bind mounts and track every mount created by Grago-NG.
+- Follow the Stryker OSS reference layout: bind Android shared internal storage to the rootfs `/sdcard` and `/storage/emulated/0`.
+- Discover removable volumes dynamically under `/mnt/media_rw/*`; never hardcode a volume UUID.
+- Use root-only bind mounts and track targets created by Grago-NG in `/data/local/tmp/grago-ng-mounts`.
+- Offer explicit mount and unmount actions; mounting is never triggered merely by enabling the preference.
+- Unmount only targets recorded as created by Grago-NG.
 - Do not imply that Android private app data or every removable volume is accessible.
-- Unmount only mounts created by the current Grago-NG session during cleanup.
-- If a mount fails, report it and continue only where safe.
+- Report inaccessible locations and individual mount failures without claiming all storage was mounted.
 
 ## UML and Grago-NG architecture definitions
 
@@ -226,11 +227,13 @@ Open in Android Studio with Android SDK 35 installed. Kotlin and Jetpack Compose
 - [x] Initial rootfs directory, traversal, and Linux marker validation.
 - [ ] Full rootfs compatibility, architecture, mount-option, and execution validation.
 - [x] Optional storage-mount preference toggle in the UI.
-- [ ] Safe storage bind-mount preview/controller and actual mounts.
+- [x] Initial root-only storage bind-mount controller for internal shared storage and dynamically discovered removable volumes.
+- [x] Explicit storage mount and cleanup controls; cleanup is limited to Grago-NG-recorded mount targets.
+- [ ] Mount preview UI, per-volume selection, and broader device-specific storage discovery.
 - [ ] Safe mount/unmount controller for `/dev`, `/proc`, `/sys`, and `/dev/pts`.
 - [ ] Start/stop workflow and terminal handoff.
 - [ ] Import supplied skull artwork as launcher icon.
 
 ## Status
 
-Early development. The app now performs a live root availability check and an initial privileged rootfs directory/marker check. Kali download/install, rootfs persistence and full compatibility checks, actual storage bind mounts, and Linux session start/stop are not implemented yet. The storage option is currently a preference toggle only.
+Early development. The app now performs a live root availability check and an initial privileged rootfs directory/marker check. Kali download/install, rootfs persistence and full compatibility checks, Linux session start/stop are not implemented yet. The app now includes an initial root-only storage bind-mount controller based on the Stryker OSS reference, with explicit mount/unmount controls and dynamic removable-volume discovery. It has not yet been built or tested on a device; mount preview, per-volume selection, and robust recovery after process/device interruption remain pending.
