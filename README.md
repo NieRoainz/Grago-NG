@@ -2,16 +2,32 @@
 
 **A root-powered Linux environment manager for Android.**
 
-Grago-NG is a standalone Android project inspired by the workflow of Stryker OSS.
+Grago-NG is a standalone Android project inspired by the workflow of Stryker OSS. It is not a copy of Stryker OSS.
 
-## Root filesystem location
+## Environment setup
 
-Users must provide the location of their Linux root filesystem. Grago-NG must not assume a hard-coded install directory.
+Grago-NG offers two setup routes:
 
-- Accept an absolute path supplied by the user.
-- Support rootfs directories located in different storage locations, subject to Android/root permissions and filesystem mount capabilities.
-- Validate that the path exists and looks like a usable Linux rootfs before mounting.
-- Show clear errors for inaccessible paths, missing directories, unsupported filesystems, and insufficient permissions.
+### 1. Guided Kali Linux setup (default)
+
+When root access is detected and usable, Kali Linux is the default guided installation choice.
+
+- Ask the user to choose **Minimal** or **Full** Kali rootfs.
+- Ask for or confirm an installation destination before downloading.
+- Check free storage, network availability, archive integrity, and destination permissions.
+- Download and extract only after the user confirms.
+- Never silently overwrite an existing rootfs.
+- If root is unavailable, explain what is missing and keep setup unavailable rather than pretending installation succeeded.
+
+The app currently displays the setup choices only. Root detection, download, extraction, and installation are not implemented yet.
+
+### 2. Use an existing Linux rootfs
+
+Users can supply an absolute path to an existing Linux root filesystem. Grago-NG must not assume a hard-coded install directory.
+
+- Accept a path supplied by the user, from any accessible storage location.
+- Validate existence, root access, rootfs structure, permissions, and execution capability before mounting.
+- Support different Linux distributions where their rootfs layout and Android kernel capabilities permit it.
 - Remember the selected path only with the user's consent.
 - Never move, erase, or modify the selected rootfs during discovery.
 
@@ -20,25 +36,178 @@ Example paths:
 - `/sdcard/Linux/rootfs`
 - `/mnt/media_rw/<volume-id>/rootfs`
 
-**Important Android limitation:** paths on shared storage may be restricted or mounted with options that prevent execution or chroot use. A path being selectable does not guarantee it can be used as a rootfs. The privileged validation layer must test access and report the actual reason for failure.
+**Android limitation:** shared or removable storage can be mounted with restrictions such as `noexec`, and Android scoped-storage rules may limit access. A path being visible does not guarantee that chroot can execute from it. The privileged validation layer must report the actual reason when a location is unusable.
 
-## Direction
+## Optional storage mounts
 
-- Native Android application (Kotlin + Jetpack Compose).
-- Root-aware environment checks and explicit permission handling.
-- Rootfs lifecycle: inspect, start, stop, and repair.
-- Controlled mount management for `/dev`, `/proc`, `/sys`, and `/dev/pts`.
-- Terminal launch integration.
-- Clear logs, diagnostics, and safe cleanup.
+Provide a user-controlled **Mount all accessible storage** option.
 
-## Principles
+- Off by default; the user explicitly enables it.
+- Bind only storage locations that Android and root actually permit.
+- Show exactly which host paths will be exposed inside the Linux environment.
+- Use safe, reversible bind mounts and track every mount created by Grago-NG.
+- Do not imply that Android private app data or every removable volume is accessible.
+- Unmount only mounts created by the current Grago-NG session during cleanup.
+- If a mount fails, report it and continue only where safe.
+
+## UML and Grago-NG architecture definitions
+
+Use standard UML notation and diagram types, alongside the project-specific domain definitions below. Keep diagrams synchronized with the implementation as it evolves.
+
+### Use-case diagram (PlantUML)
+
+```plantuml
+@startuml
+left to right direction
+actor User
+actor Android as OS
+actor Root as "Root/SU"
+
+rectangle "Grago-NG" {
+  usecase "Check root access" as UC1
+  usecase "Install Kali rootfs" as UC2
+  usecase "Choose Full or Minimal" as UC3
+  usecase "Select existing rootfs path" as UC4
+  usecase "Validate rootfs" as UC5
+  usecase "Optionally mount storage" as UC6
+  usecase "Start / stop Linux session" as UC7
+  usecase "Inspect logs and diagnostics" as UC8
+}
+User --> UC1
+User --> UC2
+User --> UC3
+User --> UC4
+User --> UC6
+User --> UC7
+User --> UC8
+UC2 .> UC1 : <<include>>
+UC2 .> UC3 : <<include>>
+UC4 .> UC5 : <<include>>
+UC6 --> OS
+UC5 --> Root
+UC7 --> Root
+@enduml
+```
+
+### Class diagram (PlantUML)
+
+```plantuml
+@startuml
+class SetupCoordinator {
+  +checkRoot()
+  +chooseKaliVariant(variant)
+  +installKali(destination)
+  +selectExistingRootfs(path)
+}
+class RootAccessManager {
+  +isRootAvailable()
+  +runPrivileged(command)
+}
+class RootfsManager {
+  +validate(path)
+  +detectDistribution(path)
+  +start(path)
+  +stop()
+}
+class StorageMountManager {
+  +previewMounts()
+  +mountAccessibleStorage()
+  +unmountSessionMounts()
+}
+class LinuxSession {
+  +state
+  +rootfsPath
+}
+SetupCoordinator --> RootAccessManager
+SetupCoordinator --> RootfsManager
+RootfsManager --> LinuxSession
+RootfsManager --> StorageMountManager
+@enduml
+```
+
+### Activity diagram (PlantUML)
+
+```plantuml
+@startuml
+start
+:Check root access;
+if (Root available?) then (yes)
+  :Offer Kali as default setup;
+  if (Install Kali?) then (yes)
+    :Ask Full or Minimal;
+    :Ask destination and check free space;
+    :Download and verify rootfs;
+    :Extract after confirmation;
+  else (use existing)
+    :Ask user for rootfs path;
+  endif
+else (no)
+  :Explain root is unavailable;
+  :Allow information / retry;
+  stop
+endif
+:Validate rootfs and execution permissions;
+if (Mount all accessible storage enabled?) then (yes)
+  :Preview permitted host paths;
+  :Bind permitted storage paths;
+endif
+:Start Linux session;
+stop
+@enduml
+```
+
+### Sequence diagram (PlantUML)
+
+```plantuml
+@startuml
+actor User
+participant "Grago-NG UI" as UI
+participant "Root Access Manager" as Root
+participant "Rootfs Manager" as FS
+participant "Storage Mount Manager" as Mount
+User -> UI: Open environment setup
+UI -> Root: Check root availability
+Root --> UI: Root status
+alt Root available and Kali selected
+  UI -> User: Ask Full or Minimal
+  User -> UI: Choose variant and destination
+  UI -> FS: Download / verify / extract request
+else Existing rootfs
+  UI -> User: Ask for absolute path
+  User -> UI: Supply path
+  UI -> FS: Validate path
+end
+FS --> UI: Validation result
+opt User enables all accessible storage
+  UI -> Mount: Preview and mount permitted paths
+  Mount --> UI: Mount report
+end
+UI -> User: Show readiness and start control
+@enduml
+```
+
+### Project-specific domain definitions
+
+These names are Grago-NG concepts layered on standard UML; they do not replace UML notation.
+
+- **Environment Profile:** the user's selected Linux environment, rootfs source, variant, and preferences.
+- **Rootfs Source:** either a downloaded Kali image (Full or Minimal) or a user-supplied existing rootfs path.
+- **Root Access State:** Unknown, Available, or Unavailable; determined by an actual privileged check, never assumed.
+- **Rootfs Validation State:** NotChecked, Valid, or Invalid, with diagnostic reasons.
+- **Storage Mount Policy:** Disabled by default, or explicitly enabled for all accessible and permitted storage locations.
+- **Mount Session:** the tracked set of mounts created by one Grago-NG run, so cleanup is limited to resources owned by that session.
+- **Linux Session State:** Stopped, Preparing, Running, Stopping, or Error.
+
+## Architecture principles
 
 1. Never assume a fixed rootfs location.
-2. Ask the user for the rootfs path before setup.
-3. Never mount or modify system paths without checking state and permissions.
-4. Keep privileged operations in a small, auditable command layer.
-5. Make start/stop reversible and clean up mounts on failure.
-6. Grago-NG is independent; Stryker OSS is a reference, not copied source.
+2. Ask the user before downloading, extracting, mounting, or exposing storage.
+3. Keep privileged operations in a small, auditable command layer.
+4. Validate paths and mount capabilities before starting.
+5. Quote and validate user-provided paths; never concatenate untrusted input into shell commands.
+6. Track mount ownership and make start/stop reversible.
+7. Fail safely and provide actionable diagnostics.
+8. Grago-NG remains independent; Stryker OSS is a workflow reference only.
 
 ## Build
 
@@ -48,13 +217,18 @@ Open in Android Studio with Android SDK 35 installed. Kotlin and Jetpack Compose
 
 - [x] Native Android app shell and dashboard.
 - [x] User-entered absolute rootfs path field.
-- [ ] Persist selected path with user consent.
+- [x] Kali Full / Minimal setup choice UI.
+- [x] Optional all-accessible-storage mount toggle UI.
+- [x] UML use-case, class, activity, and sequence diagrams plus Grago-NG domain definitions.
 - [ ] Root availability detection.
-- [ ] Rootfs existence, structure, and permission validation.
-- [ ] Safe mount/unmount controller.
+- [ ] Kali download source, integrity verification, extraction, and installation.
+- [ ] Destination picker and free-space checks.
+- [ ] Rootfs existence, structure, architecture, and permission validation.
+- [ ] Safe storage bind-mount preview/controller.
+- [ ] Safe mount/unmount controller for `/dev`, `/proc`, `/sys`, and `/dev/pts`.
 - [ ] Start/stop workflow and terminal handoff.
 - [ ] Import supplied skull artwork as launcher icon.
 
 ## Status
 
-Early development. The current path field is UI only; it does not yet save, inspect, or mount a rootfs.
+Early development. The current setup controls are UI placeholders. They do not yet check root, download Kali, persist a rootfs path, validate a rootfs, mount storage, or start a Linux session.
