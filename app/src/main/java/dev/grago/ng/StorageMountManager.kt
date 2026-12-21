@@ -6,8 +6,9 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
- * Optional Android shared-storage bind mounts.
- * Binding all of /storage preserves whatever removable-volume names Android assigns on each device.
+ * Ports the working Stryker shared-storage layout:
+ * host /sdcard -> rootfs/sdcard and host /storage -> rootfs/storage.
+ * The complete /storage tree preserves device-specific external-volume names.
  */
 object StorageMountManager {
     fun mountAccessibleStorage(rootfsPath: String): RootResult {
@@ -22,12 +23,12 @@ object StorageMountManager {
             ROOT=$root
             TRACK=$track
             [ -d "${'$'}ROOT" ] || { echo "Rootfs directory not found."; exit 2; }
-            [ -e "${'$'}ROOT/bin/sh" ] || { echo "Linux rootfs marker /bin/sh not found."; exit 3; }
+            [ -e "${'$'}ROOT/bin/sh" ] || [ -e "${'$'}ROOT/usr/bin/env" ] || {
+              echo "Selected directory does not look like a Linux rootfs."; exit 3;
+            }
             mkdir -p /data/local/tmp
             touch "${'$'}TRACK"
             report=""
-            created=0
-            existing=0
             mount_one() {
               src="${'$'}1"; dst="${'$'}2"
               if [ ! -d "${'$'}src" ]; then
@@ -38,33 +39,21 @@ object StorageMountManager {
                 report="${'$'}report\nFAILED to create: ${'$'}dst"
                 return 0
               }
-              if awk -v p="${'$'}dst" '$2 == p {found=1} END {exit !found}' /proc/mounts; then
-                existing=$((existing + 1))
+              if mountpoint -q "${'$'}dst" 2>/dev/null; then
                 report="${'$'}report\nAlready mounted: ${'$'}src -> ${'$'}dst"
                 return 0
               fi
               if mount --bind "${'$'}src" "${'$'}dst"; then
                 printf '%s\n' "${'$'}dst" >> "${'$'}TRACK"
-                created=$((created + 1))
                 report="${'$'}report\nMounted: ${'$'}src -> ${'$'}dst"
               else
                 report="${'$'}report\nFAILED: ${'$'}src -> ${'$'}dst"
               fi
             }
-
-            # Mount /storage first, then /sdcard. This preserves external IDs and
-            # allows /sdcard symlinks into /storage/emulated/0 to resolve correctly.
-            mount_one /storage "${'$'}ROOT/storage"
-            if [ -d /data/media/0 ]; then
-              mount_one /data/media/0 "${'$'}ROOT/sdcard"
-            elif [ -d /storage/emulated/0 ]; then
-              mount_one /storage/emulated/0 "${'$'}ROOT/sdcard"
-            else
-              report="${'$'}report\nInternal shared storage not found."
-            fi
-
-            if [ "${'$'}created" -eq 0 ] && [ "${'$'}existing" -eq 0 ]; then
-              printf '%b\n' "${'$'}report"
+            [ -d /sdcard ] && mount_one /sdcard "${'$'}ROOT/sdcard"
+            [ -d /storage ] && mount_one /storage "${'$'}ROOT/storage"
+            if [ -z "${'$'}report" ]; then
+              echo "No accessible Android storage locations were found."
               exit 4
             fi
             printf '%b\n' "${'$'}report"
@@ -85,11 +74,10 @@ object StorageMountManager {
             TRACK=$track
             [ -f "${'$'}TRACK" ] || { echo "No Grago-NG storage mounts are recorded for this rootfs."; exit 0; }
             failed=0
-            # /sdcard may be nested below /storage, so unmount it first.
             for target in "${'$'}ROOT/sdcard" "${'$'}ROOT/storage"; do
               if grep -Fqx "${'$'}target" "${'$'}TRACK"; then
-                if awk -v p="${'$'}target" '$2 == p {found=1} END {exit !found}' /proc/mounts; then
-                  if umount "${'$'}target"; then
+                if mountpoint -q "${'$'}target" 2>/dev/null; then
+                  if umount -l "${'$'}target"; then
                     echo "Unmounted: ${'$'}target"
                   else
                     echo "FAILED to unmount: ${'$'}target"
