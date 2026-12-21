@@ -59,12 +59,13 @@ class MainActivity : ComponentActivity() {
 private fun GragoDashboard() {
     val activity = LocalContext.current as ComponentActivity
     var setupMode by remember { mutableStateOf("Kali Linux") }
-    var kaliVariant by remember { mutableStateOf("Minimal") }
+    var kaliVariant by remember { mutableStateOf(KaliVariant.MINIMAL) }
+    var installPath by remember { mutableStateOf("/data/local/grago-ng/kali") }
     var rootfsPath by remember { mutableStateOf("") }
     var mountAllStorage by remember { mutableStateOf(false) }
     var rootStatus by remember { mutableStateOf("Not checked") }
     var busy by remember { mutableStateOf(false) }
-    var setupMessage by remember { mutableStateOf("Check root access to unlock the guided Kali setup.") }
+    var setupMessage by remember { mutableStateOf("Check root access to begin environment setup.") }
 
     Surface(Modifier.fillMaxSize(), color = Background) {
         Column(
@@ -90,7 +91,7 @@ private fun GragoDashboard() {
                                 val result = RootAccess.check()
                                 activity.runOnUiThread {
                                     rootStatus = if (result.success && result.output.trim() == "0") "Available" else "Unavailable"
-                                    setupMessage = if (rootStatus == "Available") "Root access confirmed. Choose Kali or an existing rootfs." else "Root check failed: ${result.output}"
+                                    setupMessage = if (rootStatus == "Available") "Root access confirmed. Choose a setup route." else "Root check failed: ${result.output}"
                                     busy = false
                                 }
                             }.start()
@@ -105,19 +106,36 @@ private fun GragoDashboard() {
                     }
 
                     if (setupMode == "Kali Linux") {
-                        Text("KALI ROOTFS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ModeButton("Minimal", kaliVariant == "Minimal", Modifier.weight(1f)) { kaliVariant = "Minimal" }
-                            ModeButton("Full", kaliVariant == "Full", Modifier.weight(1f)) { kaliVariant = "Full" }
+                        Text("KALI ROOTFS • ${KaliRootfsCatalog.RELEASE}", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            KaliVariant.values().forEach { variant ->
+                                ModeButton(variant.label, kaliVariant == variant, Modifier.weight(1f)) { kaliVariant = variant }
+                            }
                         }
+                        Text(
+                            "${kaliVariant.archiveSize} download • ${KaliRootfsCatalog.architecture()} architecture",
+                            color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        OutlinedTextField(
+                            value = installPath,
+                            onValueChange = { installPath = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Installation destination") },
+                            placeholder = { Text("/data/local/grago-ng/kali") },
+                            singleLine = true
+                        )
                         Button(
-                            enabled = rootStatus == "Available" && !busy,
+                            enabled = rootStatus == "Available" && !busy && installPath.startsWith("/") &&
+                                KaliRootfsCatalog.downloadUrl(kaliVariant) != null,
                             onClick = {
-                                setupMessage = "Kali $kaliVariant selected. Download/install is not implemented yet; no files have been downloaded."
+                                setupMessage = "Selected Kali ${kaliVariant.label}. Destination: ${installPath.trim()}. Download, SHA-256 verification and extraction engine are the next build stage."
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Continue with Kali $kaliVariant") }
-                        Text("Kali installation is enabled only after a successful root check. Destination and free-space checks will be required before download.", color = Muted, fontSize = 12.sp)
+                        ) { Text("Prepare Kali ${kaliVariant.label} installation") }
+                        Text(
+                            "Official Kali NetHunter rootfs archive. The installer will verify the archive before extraction and will never overwrite an existing destination without confirmation.",
+                            color = Muted, fontSize = 11.sp
+                        )
                     } else {
                         Text("Enter the absolute path to an existing Linux rootfs.", color = Muted, fontSize = 13.sp)
                         OutlinedTextField(
@@ -125,7 +143,7 @@ private fun GragoDashboard() {
                             onValueChange = { rootfsPath = it },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("Absolute rootfs path") },
-                            placeholder = { Text("/data/local/stryker/release") },
+                            placeholder = { Text("/data/local/linux/rootfs") },
                             singleLine = true
                         )
                         Button(
@@ -153,18 +171,21 @@ private fun GragoDashboard() {
                         Checkbox(checked = mountAllStorage, onCheckedChange = { mountAllStorage = it })
                         Column {
                             Text("Mount all accessible storage", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text("Optional: internal shared storage and detected removable volumes.", color = Muted, fontSize = 11.sp)
+                            Text("Optional internal and dynamically detected external storage.", color = Muted, fontSize = 11.sp)
                         }
                     }
                     if (mountAllStorage) {
-                        Text("Storage is exposed inside the selected rootfs at /sdcard and /storage. Only locations accessible to root are mounted.", color = Muted, fontSize = 11.sp)
+                        Text("Storage will be exposed inside the selected rootfs at /sdcard and /storage. External volume names are detected on the device, not hardcoded.", color = Muted, fontSize = 11.sp)
                         Button(
-                            enabled = rootStatus == "Available" && rootfsPath.startsWith("/") && !busy,
+                            enabled = rootStatus == "Available" && !busy &&
+                                ((setupMode == "Kali Linux" && installPath.startsWith("/")) ||
+                                    (setupMode == "Existing rootfs" && rootfsPath.startsWith("/"))),
                             onClick = {
+                                val selectedPath = if (setupMode == "Kali Linux") installPath.trim() else rootfsPath.trim()
                                 busy = true
                                 setupMessage = "Mounting accessible Android storage…"
                                 Thread {
-                                    val result = StorageMountManager.mountAccessibleStorage(rootfsPath.trim())
+                                    val result = StorageMountManager.mountAccessibleStorage(selectedPath)
                                     activity.runOnUiThread {
                                         setupMessage = result.output
                                         busy = false
@@ -197,7 +218,7 @@ private fun GragoDashboard() {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("LINUX SESSION", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Text("Stopped", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Session start/stop, Kali download, and storage bind mounts are the next implementation stages.", color = Muted, fontSize = 13.sp)
+                    Text("Session controls and terminal handoff will be connected after rootfs installation is implemented.", color = Muted, fontSize = 13.sp)
                 }
             }
             Spacer(Modifier.height(2.dp))
