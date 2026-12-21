@@ -220,15 +220,17 @@ Open in Android Studio with Android SDK 35 installed. Kotlin and Jetpack Compose
 - [x] Kali Full / Minimal setup choice UI.
 - [x] Optional all-accessible-storage mount toggle UI.
 - [x] UML use-case, class, activity, and sequence diagrams plus Grago-NG domain definitions.
-- [ ] Root availability detection.
+- [x] Live root availability check through `su -c id -u`.
 - [ ] Kali download source, integrity verification, extraction, and installation.
 - [ ] Destination picker and free-space checks.
-- [ ] Rootfs existence, structure, architecture, and permission validation.
-- [ ] Safe storage bind-mount preview/controller.
+- [x] Initial rootfs directory, traversal, and Linux marker validation.
+- [ ] Full rootfs compatibility, architecture, mount-option, and execution validation.
+- [x] Optional storage-mount preference toggle in the UI.
+- [ ] Safe storage bind-mount preview/controller and actual mounts.
 - [ ] Safe mount/unmount controller for `/dev`, `/proc`, `/sys`, and `/dev/pts`.
 - [ ] Start/stop workflow and terminal handoff.
 - [ ] Import supplied skull artwork as launcher icon.
 
 ## Status
 
-Early development. The current setup controls are UI placeholders. They do not yet check root, download Kali, persist a rootfs path, validate a rootfs, mount storage, or start a Linux session.
+Early development. The app now performs a live root availability check and an initial privileged rootfs directory/marker check. Kali download/install, rootfs persistence and full compatibility checks, actual storage bind mounts, and Linux session start/stop are not implemented yet. The storage option is currently a preference toggle only.
