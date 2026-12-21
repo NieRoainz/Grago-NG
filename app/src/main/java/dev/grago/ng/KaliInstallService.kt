@@ -62,6 +62,8 @@ class KaliInstallService : Service() {
                     putExtra(EXTRA_PERCENT, progress.percent)
                 })
                 }
+            } catch (e: Exception) {
+                RootResult(false, e.message ?: "Unexpected installer service error.")
             } finally {
                 if (wakeLock.isHeld) wakeLock.release()
             }
