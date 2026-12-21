@@ -57,8 +57,10 @@ object KaliRootfsInstaller {
                 parent=$(dirname $destQ)
                 mkdir -p "${'$'}parent"
                 [ ! -e $destQ ] || { echo 'Destination already exists. Choose another path; existing data was not changed.'; exit 11; }
-                [ ! -e $stageQ ] || { echo 'An incomplete staging directory already exists. Inspect it before retrying.'; exit 12; }
-                mkdir -p $stageQ
+                if [ -e $stageQ ]; then
+                  [ -f $stageQ/.grago-ng-owned ] || { echo 'An unrecognized staging directory exists; it was left untouched.'; exit 12; }
+                  rm -rf $stageQ
+                fi
                 avail=$(df -Pk "${'$'}parent" | awk 'NR==2 {print ${'$'}4}')
                 [ -n "${'$'}avail" ] || exit 13
                 required=$requiredKiB
@@ -66,6 +68,8 @@ object KaliRootfsInstaller {
                   echo "Not enough destination space. Need ${'$'}required KiB, available ${'$'}avail KiB."
                   exit 14
                 }
+                mkdir -p $stageQ
+                : > $stageQ/.grago-ng-owned
                 echo "Destination filesystem available: ${'$'}avail KiB"
             """.trimIndent()
             val check = runRoot(preflight)
@@ -99,6 +103,8 @@ object KaliRootfsInstaller {
                     partial.outputStream().buffered().use { output ->
                         val buffer = ByteArray(256 * 1024)
                         var received = 0L
+                        var lastPercent = -1
+                        var lastReportBytes = 0L
                         while (true) {
                             if (Thread.currentThread().isInterrupted) throw InterruptedException("Download cancelled.")
                             val count = input.read(buffer)
@@ -106,7 +112,11 @@ object KaliRootfsInstaller {
                             output.write(buffer, 0, count)
                             received += count
                             val percent = if (total > 0) ((received * 100) / total).toInt().coerceIn(0, 100) else 0
-                            onProgress(InstallProgress("Downloading Kali ${variant.label}…", percent))
+                            if (percent != lastPercent || received - lastReportBytes >= 32L * 1024 * 1024) {
+                                onProgress(InstallProgress("Downloading Kali ${variant.label}…", percent))
+                                lastPercent = percent
+                                lastReportBytes = received
+                            }
                         }
                     }
                 }
@@ -171,6 +181,9 @@ object KaliRootfsInstaller {
             val finishScript = """
                 set -e
                 [ -x $stageQ/bin/sh ] || { echo 'Extracted archive is missing /bin/sh'; exit 20; }
+                [ -f $stageQ/.grago-ng-owned ] || { echo 'Staging ownership marker is missing'; exit 21; }
+                rm -f $stageQ/.grago-ng-owned
+                [ ! -e $destQ ] || { echo 'Destination appeared during installation; it was not overwritten.'; exit 22; }
                 mv $stageQ $destQ
                 echo 'Kali rootfs installed successfully.'
             """.trimIndent()
@@ -206,7 +219,7 @@ object KaliRootfsInstaller {
 
     private fun cleanupStage(path: String) {
         val quoted = shellQuote(path)
-        runRoot("if [ -d $quoted ]; then rm -rf $quoted; fi")
+        runRoot("if [ -f $quoted/.grago-ng-owned ]; then rm -rf $quoted; fi")
     }
 
     private fun runRoot(command: String): RootResult {
