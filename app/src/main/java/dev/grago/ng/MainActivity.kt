@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -53,8 +56,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun GragoDashboard() {
+    var setupMode by remember { mutableStateOf("Kali Linux") }
+    var kaliVariant by remember { mutableStateOf("Minimal") }
     var rootfsPath by remember { mutableStateOf("") }
-    var pathMessage by remember { mutableStateOf("Enter the absolute path to an existing Linux root filesystem.") }
+    var mountAllStorage by remember { mutableStateOf(false) }
+    var setupMessage by remember {
+        mutableStateOf("Root availability will be checked before Kali setup can begin.")
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = Background) {
         Column(
@@ -67,36 +75,76 @@ private fun GragoDashboard() {
 
             StatusPanel()
 
-            Text("LINUX ROOT FILESYSTEM", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Text("ENVIRONMENT SETUP", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Use a rootfs from anywhere", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Grago-NG will ask you where your Linux filesystem is. You choose the path; no fixed install directory is required.", color = Muted, fontSize = 13.sp)
-                    OutlinedTextField(
-                        value = rootfsPath,
-                        onValueChange = {
-                            rootfsPath = it
-                            pathMessage = "Path entered. Validation will run when rootfs inspection is implemented."
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Absolute rootfs path") },
-                        placeholder = { Text("/data/local/stryker/release") },
-                        singleLine = true
-                    )
-                    Button(
-                        onClick = {
-                            pathMessage = when {
-                                rootfsPath.isBlank() -> "Please enter the rootfs path first."
-                                !rootfsPath.startsWith("/") -> "Use an absolute path beginning with /."
-                                else -> "Path saved for the next setup step. Rootfs existence and permissions are not checked yet."
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Use this path")
+                    Text("Choose your Linux environment", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("When root access is available, Kali Linux is the default guided setup.", color = Muted, fontSize = 13.sp)
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (setupMode == "Kali Linux") {
+                            Button(onClick = { setupMode = "Kali Linux" }, modifier = Modifier.weight(1f)) { Text("Kali Linux") }
+                        } else {
+                            OutlinedButton(onClick = { setupMode = "Kali Linux" }, modifier = Modifier.weight(1f)) { Text("Kali Linux") }
+                        }
+                        if (setupMode == "Existing rootfs") {
+                            Button(onClick = { setupMode = "Existing rootfs" }, modifier = Modifier.weight(1f)) { Text("Existing rootfs") }
+                        } else {
+                            OutlinedButton(onClick = { setupMode = "Existing rootfs" }, modifier = Modifier.weight(1f)) { Text("Existing rootfs") }
+                        }
                     }
-                    Text(pathMessage, color = Muted, fontSize = 12.sp)
-                    Text("Examples: /data/local/stryker/release  •  /sdcard/Linux/rootfs  •  /mnt/media_rw/XXXX/rootfs", color = Accent, fontSize = 10.sp)
+
+                    if (setupMode == "Kali Linux") {
+                        Text("KALI ROOTFS SIZE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (kaliVariant == "Minimal") {
+                                Button(onClick = { kaliVariant = "Minimal" }, modifier = Modifier.weight(1f)) { Text("Minimal") }
+                            } else {
+                                OutlinedButton(onClick = { kaliVariant = "Minimal" }, modifier = Modifier.weight(1f)) { Text("Minimal") }
+                            }
+                            if (kaliVariant == "Full") {
+                                Button(onClick = { kaliVariant = "Full" }, modifier = Modifier.weight(1f)) { Text("Full") }
+                            } else {
+                                OutlinedButton(onClick = { kaliVariant = "Full" }, modifier = Modifier.weight(1f)) { Text("Full") }
+                            }
+                        }
+                        Text("Kali rootfs will be downloaded only after root access, destination, and available storage are checked.", color = Muted, fontSize = 12.sp)
+                        Button(
+                            onClick = {
+                                setupMessage = "Kali $kaliVariant selected. Root detection and the download/install workflow are not implemented yet."
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Continue with Kali $kaliVariant") }
+                    } else {
+                        Text("Use a rootfs from anywhere. Enter its absolute path; Grago-NG will not assume a fixed directory.", color = Muted, fontSize = 13.sp)
+                        OutlinedTextField(
+                            value = rootfsPath,
+                            onValueChange = { rootfsPath = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Absolute rootfs path") },
+                            placeholder = { Text("/data/local/stryker/release") },
+                            singleLine = true
+                        )
+                        Button(
+                            onClick = {
+                                setupMessage = when {
+                                    rootfsPath.isBlank() -> "Please enter the rootfs path first."
+                                    !rootfsPath.startsWith("/") -> "Use an absolute path beginning with /."
+                                    else -> "Path entered. Rootfs inspection and permission checks are not implemented yet."
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Use this rootfs") }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = mountAllStorage, onCheckedChange = { mountAllStorage = it })
+                        Column {
+                            Text("Mount all accessible storage", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Optional Android storage access inside Linux; subject to root, Android, and filesystem permissions.", color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                    Text(setupMessage, color = Accent, fontSize = 12.sp)
                 }
             }
 
@@ -104,7 +152,7 @@ private fun GragoDashboard() {
             Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Not running", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Mounting and start/stop controls will be enabled after the privileged rootfs controller is implemented.", color = Muted, fontSize = 13.sp)
+                    Text("Root detection, downloads, storage binding, and start/stop controls are setup placeholders until their controllers are implemented.", color = Muted, fontSize = 13.sp)
                 }
             }
             Spacer(Modifier.height(2.dp))
