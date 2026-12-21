@@ -217,11 +217,9 @@ private fun GragoDashboard() {
                     if (mountAllStorage) {
                         Text("Storage will be exposed inside the selected rootfs at /sdcard and /storage. External volume names are detected on the device, not hardcoded.", color = Muted, fontSize = 11.sp)
                         Button(
-                            enabled = rootStatus == "Available" && !busy &&
-                                ((setupMode == "Kali Linux" && installPath.startsWith("/")) ||
-                                    (setupMode == "Existing rootfs" && rootfsPath.startsWith("/"))),
+                            enabled = rootStatus == "Available" && !busy && selectedRootfs.isNotBlank(),
                             onClick = {
-                                val selectedPath = if (setupMode == "Kali Linux") (selectedRootfs.ifBlank { installPath.trim() }) else rootfsPath.trim()
+                                val selectedPath = selectedRootfs
                                 busy = true
                                 setupMessage = "Mounting accessible Android storage…"
                                 Thread {
@@ -240,7 +238,7 @@ private fun GragoDashboard() {
                                 busy = true
                                 setupMessage = "Cleaning up Grago-NG storage mounts…"
                                 Thread {
-                                    val result = StorageMountManager.unmountSessionStorage(selectedPath)
+                                    val result = StorageMountManager.unmountSessionStorage(selectedRootfs)
                                     activity.runOnUiThread {
                                         setupMessage = result.output
                                         busy = false
