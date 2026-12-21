@@ -69,6 +69,9 @@ private fun GragoDashboard() {
     var installProgress by remember { mutableStateOf(-1) }
     var installStage by remember { mutableStateOf("") }
     var selectedRootfs by remember { mutableStateOf("") }
+    var sessionRunning by remember { mutableStateOf(false) }
+    var terminalOutput by remember { mutableStateOf("Grago-NG terminal is ready when a Linux session starts.") }
+    var terminalCommand by remember { mutableStateOf("") }
     var setupMessage by remember { mutableStateOf("Check root access to begin environment setup.") }
 
     Surface(Modifier.fillMaxSize(), color = Background) {
@@ -80,7 +83,7 @@ private fun GragoDashboard() {
             Text("Linux, under your control.", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Text("ANDROID ROOT ENVIRONMENT", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
 
-            StatusPanel(rootStatus)
+            StatusPanel(rootStatus, sessionRunning)
 
             Text("ENVIRONMENT SETUP", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -237,7 +240,7 @@ private fun GragoDashboard() {
                                 busy = true
                                 setupMessage = "Cleaning up Grago-NG storage mounts…"
                                 Thread {
-                                    val result = StorageMountManager.unmountSessionStorage()
+                                    val result = StorageMountManager.unmountSessionStorage(selectedPath)
                                     activity.runOnUiThread {
                                         setupMessage = result.output
                                         busy = false
@@ -252,10 +255,82 @@ private fun GragoDashboard() {
             }
 
             Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("LINUX SESSION", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Text("Stopped", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (selectedRootfs.isBlank()) "Install Kali or validate an existing rootfs to prepare a Linux session." else "Selected rootfs: $selectedRootfs", color = Muted, fontSize = 13.sp)
+                    Text(if (sessionRunning) "Running" else "Stopped", color = if (sessionRunning) Accent else Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (selectedRootfs.isBlank()) "Install Kali or validate an existing rootfs to prepare a Linux session." else "Rootfs: $selectedRootfs", color = Muted, fontSize = 12.sp)
+                    Button(
+                        enabled = rootStatus == "Available" && !busy && (sessionRunning || selectedRootfs.isNotBlank()),
+                        onClick = {
+                            busy = true
+                            if (sessionRunning) {
+                                val result = RootSessionManager.stop()
+                                setupMessage = result.output
+                                busy = false
+                            } else {
+                                val path = selectedRootfs
+                                Thread {
+                                    val mountResult = if (mountAllStorage) StorageMountManager.mountAccessibleStorage(path) else RootResult(true, "Storage mounts disabled.")
+                                    if (!mountResult.success) {
+                                        activity.runOnUiThread {
+                                            setupMessage = mountResult.output
+                                            busy = false
+                                        }
+                                    } else {
+                                        val result = RootSessionManager.start(
+                                            path,
+                                            onOutput = { line ->
+                                                activity.runOnUiThread {
+                                                    terminalOutput = (terminalOutput + "\n" + line).takeLast(12000)
+                                                }
+                                            },
+                                            onExit = { code ->
+                                                activity.runOnUiThread {
+                                                    sessionRunning = false
+                                                    terminalOutput = (terminalOutput + "\n[session exited: $code]").takeLast(12000)
+                                                }
+                                            }
+                                        )
+                                        activity.runOnUiThread {
+                                            setupMessage = result.output
+                                            sessionRunning = result.success
+                                            busy = false
+                                        }
+                                    }
+                                }.start()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (sessionRunning) "Stop Linux session" else "Start Linux session") }
+                    Surface(color = Background, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            terminalOutput,
+                            modifier = Modifier.padding(12.dp),
+                            color = Color(0xFFD5E0D0),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    OutlinedTextField(
+                        value = terminalCommand,
+                        onValueChange = { terminalCommand = it },
+                        enabled = sessionRunning,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Linux command") },
+                        placeholder = { Text("whoami") },
+                        singleLine = true
+                    )
+                    OutlinedButton(
+                        enabled = sessionRunning && terminalCommand.isNotBlank(),
+                        onClick = {
+                            val command = terminalCommand
+                            val result = RootSessionManager.send(command)
+                            terminalOutput = (terminalOutput + "\n$ $command").takeLast(12000)
+                            if (!result.success) setupMessage = result.output
+                            terminalCommand = ""
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Send command") }
                 }
             }
             Spacer(Modifier.height(2.dp))
@@ -271,7 +346,7 @@ private fun ModeButton(label: String, selected: Boolean, modifier: Modifier = Mo
 }
 
 @Composable
-private fun StatusPanel(rootStatus: String) {
+private fun StatusPanel(rootStatus: String, sessionRunning: Boolean = false) {
     Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -280,7 +355,7 @@ private fun StatusPanel(rootStatus: String) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("LINUX SESSION", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
-                Text("Stopped", color = Accent, fontWeight = FontWeight.SemiBold)
+                Text(if (sessionRunning) "Running" else "Stopped", color = Accent, fontWeight = FontWeight.SemiBold)
             }
         }
     }
