@@ -16,11 +16,16 @@ object RootAccess {
             p=$quoted
             [ -d "\${'$'}p" ] || { echo 'Directory does not exist or is inaccessible.'; exit 2; }
             [ -x "\${'$'}p" ] || { echo 'Root cannot traverse this directory.'; exit 3; }
-            if [ ! -e "\${'$'}p/bin/sh" ] && [ ! -e "\${'$'}p/usr/bin/env" ]; then
-              echo 'Linux rootfs markers not found (expected bin/sh or usr/bin/env).'
+            if [ ! -x "${'$'}p/bin/sh" ]; then
+              echo 'An executable /bin/sh is required for a chroot session.'
               exit 4
             fi
-            echo 'Rootfs directory and basic Linux markers found.'
+            command -v chroot >/dev/null 2>&1 || { echo 'Android chroot command is unavailable.'; exit 5; }
+            if ! chroot "${'$'}p" /bin/sh -c 'exit 0' >/dev/null 2>&1; then
+              echo 'Rootfs shell cannot execute. Check architecture, dynamic linker, permissions, and noexec mount options.'
+              exit 6
+            fi
+            echo 'Rootfs shell executed successfully inside chroot.'
         """.trimIndent()
         return runRoot(script)
     }
