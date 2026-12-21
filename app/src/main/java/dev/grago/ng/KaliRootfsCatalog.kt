@@ -12,7 +12,7 @@ object KaliRootfsCatalog {
     // Pinned official Kali NetHunter rootfs release; update URL and SHA-256 values together.
     const val RELEASE = "kali-2026.3"
     private const val BASE_URL =
-        "https://old.kali.org/nethunter-images/$RELEASE/rootfs/"
+        "https://kali.download/nethunter-images/current/rootfs/"
 
     fun architecture(): String = when {
         Build.SUPPORTED_64_BIT_ABIS.any { it == "arm64-v8a" } -> "arm64"
