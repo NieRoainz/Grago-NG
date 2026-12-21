@@ -51,17 +51,23 @@ object KaliRootfsInstaller {
             KaliVariant.NANO -> 3L * 1024 * 1024
         }
         val preflight = """
-                set -e
-                command -v tar >/dev/null 2>&1 || { echo 'tar is unavailable on this Android build'; exit 10; }
-                parent=$(dirname $destQ)
-                mkdir -p "${'$'}parent"
-                [ ! -e $destQ ] || { echo 'Destination already exists. Choose another path; existing data was not changed.'; exit 11; }
-                [ ! -e $stageQ ] || { echo 'An incomplete staging directory already exists. Inspect it before retrying.'; exit 12; }
-                mkdir -p $stageQ
-                avail=$(df -Pk "${'$'}parent" | awk 'NR==2 {print ${'$'}4}')
-                [ -n "${'
-            """.trimIndent()
-            val check = runRoot(preflight)
+            set -e
+            command -v tar >/dev/null 2>&1 || { echo 'tar is unavailable on this Android build'; exit 10; }
+            parent=$(dirname $destQ)
+            mkdir -p "${'$'}parent"
+            [ ! -e $destQ ] || { echo 'Destination already exists. Choose another path; existing data was not changed.'; exit 11; }
+            [ ! -e $stageQ ] || { echo 'An incomplete staging directory already exists. Inspect it before retrying.'; exit 12; }
+            mkdir -p $stageQ
+            avail=$(df -Pk "${'$'}parent" | awk 'NR==2 {print ${'$'}4}')
+            [ -n "${'$'}avail" ] || exit 13
+            required=$requiredKiB
+            [ "${'$'}avail" -ge "${'$'}required" ] || {
+              echo "Not enough destination space. Need ${'$'}required KiB, available ${'$'}avail KiB."
+              exit 14
+            }
+            echo "Destination filesystem available: ${'$'}avail KiB"
+        """.trimIndent()
+        val check = runRoot(preflight)
             if (!check.success) return check
 
             val fs = StatFs(downloadDir.absolutePath)
