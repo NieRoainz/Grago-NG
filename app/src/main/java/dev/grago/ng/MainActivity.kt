@@ -1,6 +1,11 @@
 package dev.grago.ng
 
 import android.os.Bundle
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +79,38 @@ private fun GragoDashboard() {
     var terminalOutput by remember { mutableStateOf("Grago-NG terminal is ready when a Linux session starts.") }
     var terminalCommand by remember { mutableStateOf("") }
     var setupMessage by remember { mutableStateOf("Check root access to begin environment setup.") }
+
+    DisposableEffect(activity) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    KaliInstallService.ACTION_PROGRESS -> {
+                        installStage = intent.getStringExtra(KaliInstallService.EXTRA_STAGE).orEmpty()
+                        installProgress = intent.getIntExtra(KaliInstallService.EXTRA_PERCENT, -1)
+                    }
+                    KaliInstallService.ACTION_DONE -> {
+                        val success = intent.getBooleanExtra(KaliInstallService.EXTRA_SUCCESS, false)
+                        setupMessage = intent.getStringExtra(KaliInstallService.EXTRA_MESSAGE).orEmpty()
+                        if (success) selectedRootfs = intent.getStringExtra(KaliInstallService.EXTRA_DESTINATION).orEmpty()
+                        installStage = if (success) "Installation complete" else "Installation stopped"
+                        installProgress = if (success) 100 else -1
+                        busy = false
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(KaliInstallService.ACTION_PROGRESS)
+            addAction(KaliInstallService.ACTION_DONE)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            activity.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            activity.registerReceiver(receiver, filter)
+        }
+        onDispose { runCatching { activity.unregisterReceiver(receiver) } }
+    }
 
     Surface(Modifier.fillMaxSize(), color = Background) {
         Column(
@@ -137,27 +175,17 @@ private fun GragoDashboard() {
                             onClick = {
                                 busy = true
                                 installProgress = 0
-                                installStage = "Preparing installation…"
-                                setupMessage = "Checking destination and available storage…"
-                                Thread {
-                                    val result = KaliRootfsInstaller.install(
-                                        activity,
-                                        kaliVariant,
-                                        installPath.trim()
-                                    ) { progress ->
-                                        activity.runOnUiThread {
-                                            installStage = progress.stage
-                                            installProgress = progress.percent
-                                        }
-                                    }
-                                    activity.runOnUiThread {
-                                        setupMessage = result.output
-                                        if (result.success) selectedRootfs = installPath.trim()
-                                        busy = false
-                                        installProgress = if (result.success) 100 else -1
-                                        installStage = if (result.success) "Installation complete" else "Installation stopped"
-                                    }
-                                }.start()
+                                installStage = "Starting background installer…"
+                                setupMessage = "Kali installation is running in a foreground service."
+                                val installIntent = Intent(activity, KaliInstallService::class.java).apply {
+                                    putExtra(KaliInstallService.EXTRA_VARIANT, kaliVariant.name)
+                                    putExtra(KaliInstallService.EXTRA_DESTINATION, installPath.trim())
+                                }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    activity.startForegroundService(installIntent)
+                                } else {
+                                    activity.startService(installIntent)
+                                }
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text(if (busy) "Installing…" else "Download and install Kali ${kaliVariant.label}") }
