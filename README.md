@@ -12,14 +12,14 @@ Grago-NG offers two setup routes:
 
 When root access is detected and usable, Kali Linux is the default guided installation choice.
 
-- Ask the user to choose **Minimal** or **Full** Kali rootfs.
+- Ask the user to choose **Full**, **Minimal**, or **Nano** Kali rootfs.
 - Ask for or confirm an installation destination before downloading.
 - Check free storage, network availability, archive integrity, and destination permissions.
 - Download and extract only after the user confirms.
 - Never silently overwrite an existing rootfs.
 - If root is unavailable, explain what is missing and keep setup unavailable rather than pretending installation succeeded.
 
-The app currently displays the setup choices only. Root detection, download, extraction, and installation are not implemented yet.
+The app includes a rootfs installer path: it downloads the official archive, verifies SHA-256, checks free space, extracts as root into a staging directory, validates Linux markers, and refuses to overwrite an existing destination. This flow still needs rooted-device testing.
 
 ### 2. Use an existing Linux rootfs
 
@@ -43,9 +43,9 @@ Example paths:
 Provide a user-controlled **Mount all accessible storage** option.
 
 - Off by default; the user explicitly enables it.
-- Follow the Stryker OSS reference layout: bind Android shared internal storage to the rootfs `/sdcard` and `/storage/emulated/0`.
-- Discover removable volumes dynamically under `/mnt/media_rw/*`; never hardcode a volume UUID.
-- Use root-only bind mounts and track targets created by Grago-NG in `/data/local/tmp/grago-ng-mounts`.
+- Bind Android shared internal storage to the rootfs `/sdcard`, and bind the complete Android `/storage` tree to the rootfs `/storage`.
+- External volume names are inherited dynamically from Android `/storage`; no UUID or volume label is hardcoded.
+- Use root-only bind mounts and a per-rootfs tracking file under `/data/local/tmp/`.
 - Offer explicit mount and unmount actions; mounting is never triggered merely by enabling the preference.
 - Unmount only targets recorded as created by Grago-NG.
 - Do not imply that Android private app data or every removable volume is accessible.
@@ -222,7 +222,7 @@ Open in Android Studio with Android SDK 35 installed. Kotlin and Jetpack Compose
 - [x] Optional all-accessible-storage mount toggle UI.
 - [x] UML use-case, class, activity, and sequence diagrams plus Grago-NG domain definitions.
 - [x] Live root availability check through `su -c id -u`.
-- [ ] Kali download source, integrity verification, extraction, and installation.
+- [x] Kali download source, integrity verification, extraction, and installation flow (rooted-device validation pending).
 - [ ] Destination picker and free-space checks.
 - [x] Initial rootfs directory, traversal, and Linux marker validation.
 - [ ] Full rootfs compatibility, architecture, mount-option, and execution validation.
@@ -230,20 +230,20 @@ Open in Android Studio with Android SDK 35 installed. Kotlin and Jetpack Compose
 - [x] Initial root-only storage bind-mount controller for internal shared storage and dynamically discovered removable volumes.
 - [x] Explicit storage mount and cleanup controls; cleanup is limited to Grago-NG-recorded mount targets.
 - [ ] Mount preview UI, per-volume selection, and broader device-specific storage discovery.
-- [ ] Safe mount/unmount controller for `/dev`, `/proc`, `/sys`, and `/dev/pts`.
-- [ ] Start/stop workflow and terminal handoff.
+- [x] Root mount/unmount lifecycle for `/dev`, `/proc`, `/sys`, and `/dev/pts` around a chroot session.
+- [x] Start/stop Linux session and basic command console; PTY behavior depends on Android `script` availability.
 - [ ] Import supplied skull artwork as launcher icon.
 
 ## Status
 
-Early development. The app now performs a live root availability check and an initial privileged rootfs directory/marker check. Kali download/install, rootfs persistence and full compatibility checks, Linux session start/stop are not implemented yet. The app now includes an initial root-only storage bind-mount controller based on the Stryker OSS reference, with explicit mount/unmount controls and dynamic removable-volume discovery. It has not yet been built or tested on a device; mount preview, per-volume selection, and robust recovery after process/device interruption remain pending.
+Early development. The app now performs a live root availability check and an initial privileged rootfs directory/marker check. Kali rootfs download/verification/extraction, storage bind mounts, and a chroot session controller are now present in source. The app now includes an initial root-only storage bind-mount controller based on the Stryker OSS reference, with explicit mount/unmount controls and dynamic removable-volume discovery. The app has not yet passed a complete Android build or rooted-device test. Foreground download persistence, PTY behavior on Android variants, and recovery after process/device interruption remain pending.
 
 
 ## Kali rootfs catalog
 
-The guided installer targets the official Kali NetHunter rootfs archive directory and currently pins **kali-2026.3**. It offers Full, Minimal, and Nano variants and selects ARM64 or ARMHF based on Android's supported ABI list.
+The guided installer uses the official Kali NetHunter `current/rootfs` archive directory. It offers Full, Minimal, and Nano variants and selects ARM64 or ARMHF based on Android's supported ABI list. Published SHA-256 values are included for both supported architectures.
 
-- Official archive directory: https://old.kali.org/nethunter-images/kali-2026.3/rootfs/
-- Official checksum manifest: https://old.kali.org/nethunter-images/kali-2026.3/rootfs/SHA256SUMS
+- Official archive directory: https://kali.download/nethunter-images/current/rootfs/
+- Official checksum manifest: https://kali.download/nethunter-images/current/rootfs/SHA256SUMS
 - The UI displays the selected archive's approximate download size and asks for an explicit destination.
-- Download, checksum verification, safe extraction, free-space validation, and overwrite confirmation are still pending implementation. The current button only records the selected configuration; it does not download or install anything.
+- Download, checksum verification, free-space checks, root extraction, staging validation, and existing-destination protection are implemented in the current source. A foreground service is still needed to guarantee completion if Android kills the app during a large download.
