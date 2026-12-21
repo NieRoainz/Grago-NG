@@ -7,6 +7,10 @@ on:
     branches: [Grago-NG]
   workflow_dispatch:
 
+concurrency:
+  group: grago-android-build-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
