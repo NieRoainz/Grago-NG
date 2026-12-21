@@ -237,3 +237,13 @@ Open in Android Studio with Android SDK 35 installed. Kotlin and Jetpack Compose
 ## Status
 
 Early development. The app now performs a live root availability check and an initial privileged rootfs directory/marker check. Kali download/install, rootfs persistence and full compatibility checks, Linux session start/stop are not implemented yet. The app now includes an initial root-only storage bind-mount controller based on the Stryker OSS reference, with explicit mount/unmount controls and dynamic removable-volume discovery. It has not yet been built or tested on a device; mount preview, per-volume selection, and robust recovery after process/device interruption remain pending.
+
+
+## Kali rootfs catalog
+
+The guided installer targets the official Kali NetHunter rootfs archive directory and currently pins **kali-2026.3**. It offers Full, Minimal, and Nano variants and selects ARM64 or ARMHF based on Android's supported ABI list.
+
+- Official archive directory: https://old.kali.org/nethunter-images/kali-2026.3/rootfs/
+- Official checksum manifest: https://old.kali.org/nethunter-images/kali-2026.3/rootfs/SHA256SUMS
+- The UI displays the selected archive's approximate download size and asks for an explicit destination.
+- Download, checksum verification, safe extraction, free-space validation, and overwrite confirmation are still pending implementation. The current button only records the selected configuration; it does not download or install anything.
