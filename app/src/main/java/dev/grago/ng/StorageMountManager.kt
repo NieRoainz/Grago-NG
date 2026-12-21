@@ -2,35 +2,44 @@ package dev.grago.ng
 
 import android.util.Base64
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
- * Root-only storage bind mounts modeled on the Stryker OSS mount workflow.
- * Shell scripts are base64-transported; user-supplied paths are shell-quoted.
+ * Optional Android shared-storage bind mounts.
+ * Binding the complete host /storage tree preserves device-specific removable-volume names.
  */
 object StorageMountManager {
     fun mountAccessibleStorage(rootfsPath: String): RootResult {
         if (!rootfsPath.startsWith("/") || rootfsPath.contains('\u0000')) {
             return RootResult(false, "Rootfs path must be absolute.")
         }
-        val root = shellQuote(rootfsPath.trimEnd('/').ifEmpty { "/" })
+        val normalized = rootfsPath.trimEnd('/').ifEmpty { "/" }
+        val root = shellQuote(normalized)
+        val track = shellQuote(trackingFile(normalized))
         val script = """
-            set -eu
+            set -u
             ROOT=$root
+            TRACK=$track
             [ -d "${'$'}ROOT" ] || { echo "Rootfs directory not found."; exit 2; }
             [ -e "${'$'}ROOT/bin/sh" ] || [ -e "${'$'}ROOT/usr/bin/env" ] || {
               echo "Selected directory does not look like a Linux rootfs."; exit 3;
             }
-
-            TRACK="/data/local/tmp/grago-ng-mounts"
-            mkdir -p "${'$'}TRACK"
+            mkdir -p /data/local/tmp
             touch "${'$'}TRACK"
             report=""
             mount_one() {
-              src="${'$'}1"; dst="${'$'}2"
-              [ -d "${'$'}src" ] || return 0
-              mkdir -p "${'$'}dst"
-              if grep -Fq " ${'$'}dst " /proc/mounts; then
+              src="${'$'}1"
+              dst="${'$'}2"
+              if [ ! -d "${'$'}src" ]; then
+                report="${'$'}report\nUnavailable: ${'$'}src"
+                return 0
+              fi
+              mkdir -p "${'$'}dst" || {
+                report="${'$'}report\nFAILED to create: ${'$'}dst"
+                return 0
+              }
+              if awk -v p="${'$'}dst" '$2 == p {found=1} END {exit !found}' /proc/mounts; then
                 report="${'$'}report\nAlready mounted: ${'$'}src -> ${'$'}dst"
                 return 0
               fi
@@ -41,28 +50,18 @@ object StorageMountManager {
                 report="${'$'}report\nFAILED: ${'$'}src -> ${'$'}dst"
               fi
             }
-
-            # Match the reference: internal shared storage at both locations.
             if [ -d /data/media/0 ]; then
               mount_one /data/media/0 "${'$'}ROOT/sdcard"
-              mount_one /data/media/0 "${'$'}ROOT/storage/emulated/0"
             elif [ -d /storage/emulated/0 ]; then
               mount_one /storage/emulated/0 "${'$'}ROOT/sdcard"
-              mount_one /storage/emulated/0 "${'$'}ROOT/storage/emulated/0"
             else
-              report="${'$'}report\nInternal shared storage was not found."
+              report="${'$'}report\nInternal shared storage not found."
             fi
-
-            # Discover removable volumes dynamically instead of hardcoding UUIDs.
-            if [ -d /mnt/media_rw ]; then
-              for volume in /mnt/media_rw/*; do
-                [ -d "${'$'}volume" ] || continue
-                [ -r "${'$'}volume" ] || continue
-                volume_id="${'$'}{volume##*/}"
-                mount_one "${'$'}volume" "${'$'}ROOT/storage/${'$'}volume_id"
-              done
+            if [ -d /storage ]; then
+              mount_one /storage "${'$'}ROOT/storage"
+            else
+              report="${'$'}report\nAndroid /storage directory not found."
             fi
-
             if [ -z "${'$'}report" ]; then
               echo "No accessible storage locations were found."
               exit 4
@@ -72,15 +71,19 @@ object StorageMountManager {
         return runEncodedRootScript(script)
     }
 
-    fun unmountSessionStorage(): RootResult {
+    fun unmountSessionStorage(rootfsPath: String): RootResult {
+        if (!rootfsPath.startsWith("/") || rootfsPath.contains('\u0000')) {
+            return RootResult(false, "Rootfs path must be absolute.")
+        }
+        val track = shellQuote(trackingFile(rootfsPath.trimEnd('/').ifEmpty { "/" }))
         val script = """
             set -u
-            TRACK="/data/local/tmp/grago-ng-mounts"
-            [ -f "${'$'}TRACK" ] || { echo "No Grago-NG storage mounts are recorded."; exit 0; }
+            TRACK=$track
+            [ -f "${'$'}TRACK" ] || { echo "No Grago-NG storage mounts are recorded for this rootfs."; exit 0; }
             failed=0
             while IFS= read -r target; do
               [ -n "${'$'}target" ] || continue
-              if grep -Fq " ${'$'}target " /proc/mounts; then
+              if awk -v p="${'$'}target" '$2 == p {found=1} END {exit !found}' /proc/mounts; then
                 if umount "${'$'}target"; then
                   echo "Unmounted: ${'$'}target"
                 else
@@ -98,12 +101,17 @@ object StorageMountManager {
         return runEncodedRootScript(script)
     }
 
+    private fun trackingFile(rootfsPath: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(rootfsPath.toByteArray(StandardCharsets.UTF_8))
+            .take(8)
+            .joinToString("") { "%02x".format(it) }
+        return "/data/local/tmp/grago-ng-storage-$digest.mounts"
+    }
+
     private fun runEncodedRootScript(script: String): RootResult {
         return try {
-            val encoded = Base64.encodeToString(
-                script.toByteArray(StandardCharsets.UTF_8),
-                Base64.NO_WRAP
-            )
+            val encoded = Base64.encodeToString(script.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
             val process = ProcessBuilder("su", "-c", "echo $encoded | base64 -d | sh")
                 .redirectErrorStream(true)
                 .start()
