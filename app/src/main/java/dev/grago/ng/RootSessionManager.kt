@@ -2,6 +2,8 @@ package dev.grago.ng
 
 import java.io.BufferedWriter
 import java.io.OutputStreamWriter
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 object RootSessionManager {
@@ -17,10 +19,12 @@ object RootSessionManager {
             return RootResult(false, "Rootfs path must be absolute.")
         }
         if (isRunning()) return RootResult(false, "A Grago-NG Linux session is already running.")
-        val root = shellQuote(rootfsPath.trimEnd('/').ifEmpty { "/" })
+        val normalizedRoot = rootfsPath.trimEnd('/').ifEmpty { "/" }
+        val root = shellQuote(normalizedRoot)
+        val track = shellQuote(trackingFile(normalizedRoot))
         val script = """
             ROOT=$root
-            TRACK="/data/local/tmp/grago-ng-session-mounts"
+            TRACK=$track
             mkdir -p /data/local/tmp
             touch "${'$'}TRACK"
             [ -d "${'$'}ROOT" ] || { echo "Rootfs directory not found."; exit 2; }
@@ -119,6 +123,14 @@ object RootSessionManager {
         } catch (e: Exception) {
             RootResult(false, e.message ?: "Unable to stop Linux session.")
         }
+    }
+
+    private fun trackingFile(rootfsPath: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(rootfsPath.toByteArray(StandardCharsets.UTF_8))
+            .take(8)
+            .joinToString("") { "%02x".format(it) }
+        return "/data/local/tmp/grago-ng-session-$digest.mounts"
     }
 
     private fun shellQuote(value: String): String =
