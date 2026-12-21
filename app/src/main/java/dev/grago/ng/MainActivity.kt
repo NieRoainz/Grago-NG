@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -65,6 +66,9 @@ private fun GragoDashboard() {
     var mountAllStorage by remember { mutableStateOf(false) }
     var rootStatus by remember { mutableStateOf("Not checked") }
     var busy by remember { mutableStateOf(false) }
+    var installProgress by remember { mutableStateOf(-1) }
+    var installStage by remember { mutableStateOf("") }
+    var selectedRootfs by remember { mutableStateOf("") }
     var setupMessage by remember { mutableStateOf("Check root access to begin environment setup.") }
 
     Surface(Modifier.fillMaxSize(), color = Background) {
@@ -128,12 +132,44 @@ private fun GragoDashboard() {
                             enabled = rootStatus == "Available" && !busy && installPath.startsWith("/") &&
                                 KaliRootfsCatalog.downloadUrl(kaliVariant) != null,
                             onClick = {
-                                setupMessage = "Selected Kali ${kaliVariant.label}. Destination: ${installPath.trim()}. Download, SHA-256 verification and extraction engine are the next build stage."
+                                busy = true
+                                installProgress = 0
+                                installStage = "Preparing installation…"
+                                setupMessage = "Checking destination and available storage…"
+                                Thread {
+                                    val result = KaliRootfsInstaller.install(
+                                        activity,
+                                        kaliVariant,
+                                        installPath.trim()
+                                    ) { progress ->
+                                        activity.runOnUiThread {
+                                            installStage = progress.stage
+                                            installProgress = progress.percent
+                                        }
+                                    }
+                                    activity.runOnUiThread {
+                                        setupMessage = result.output
+                                        if (result.success) selectedRootfs = installPath.trim()
+                                        busy = false
+                                        installProgress = if (result.success) 100 else -1
+                                        installStage = if (result.success) "Installation complete" else "Installation stopped"
+                                    }
+                                }.start()
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Prepare Kali ${kaliVariant.label} installation") }
+                        ) { Text(if (busy) "Installing…" else "Download and install Kali ${kaliVariant.label}") }
+                        if (installStage.isNotBlank()) {
+                            Text(installStage, color = Muted, fontSize = 12.sp)
+                            if (installProgress >= 0) {
+                                LinearProgressIndicator(
+                                    progress = { installProgress / 100f },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("$installProgress%", color = Accent, fontSize = 11.sp)
+                            }
+                        }
                         Text(
-                            "Official Kali NetHunter rootfs archive. The installer will verify the archive before extraction and will never overwrite an existing destination without confirmation.",
+                            "Downloads the official Kali NetHunter rootfs, verifies SHA-256, then extracts as root into a new destination. Existing destinations are never overwritten.",
                             color = Muted, fontSize = 11.sp
                         )
                     } else {
@@ -158,6 +194,7 @@ private fun GragoDashboard() {
                                         val result = RootAccess.validateRootfs(rootfsPath.trim())
                                         activity.runOnUiThread {
                                             setupMessage = result.output
+                                            selectedRootfs = if (result.success) rootfsPath.trim() else selectedRootfs
                                             busy = false
                                         }
                                     }.start()
@@ -181,7 +218,7 @@ private fun GragoDashboard() {
                                 ((setupMode == "Kali Linux" && installPath.startsWith("/")) ||
                                     (setupMode == "Existing rootfs" && rootfsPath.startsWith("/"))),
                             onClick = {
-                                val selectedPath = if (setupMode == "Kali Linux") installPath.trim() else rootfsPath.trim()
+                                val selectedPath = if (setupMode == "Kali Linux") (selectedRootfs.ifBlank { installPath.trim() }) else rootfsPath.trim()
                                 busy = true
                                 setupMessage = "Mounting accessible Android storage…"
                                 Thread {
@@ -218,7 +255,7 @@ private fun GragoDashboard() {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("LINUX SESSION", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Text("Stopped", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Session controls and terminal handoff will be connected after rootfs installation is implemented.", color = Muted, fontSize = 13.sp)
+                    Text(if (selectedRootfs.isBlank()) "Install Kali or validate an existing rootfs to prepare a Linux session." else "Selected rootfs: $selectedRootfs", color = Muted, fontSize = 13.sp)
                 }
             }
             Spacer(Modifier.height(2.dp))
